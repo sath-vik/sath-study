@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZenFlow | Custom Audio Studio</title>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #050505;
+            --card-bg: #111111;
+            --accent: #b0fb5d; /* Acid Green */
+            --accent-dim: rgba(176, 251, 93, 0.1);
+            --track-bg: #2a2a2a;
+            --warning: #fbbf5d;
+            --danger: #fb5d5d;
+            --text-main: #ffffff;
+            --text-muted: #666666;
+            --border: rgba(255, 255, 255, 0.1);
+            --radius: 24px;
+            
+            /* Constants for slider math match CSS */
+            --thumb-size: 20px; 
+            --track-height: 12px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent;}
+
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* --- Toast Notification --- */
+        #toast-msg {
+            position: fixed;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            background: rgba(20, 20, 20, 0.95);
+            border: 1px solid var(--border);
+            border-left: 3px solid var(--accent);
+            color: #fff;
+            padding: 12px 24px;
+            border-radius: 12px;
+            font-size: 0.85rem;
+            letter-spacing: 0.5px;
+            opacity: 0;
+            pointer-events: none;
+            transition: 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 1000;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+            backdrop-filter: blur(10px);
+        }
+        #toast-msg.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        /* --- Layout --- */
+        .container {
+            max-width: 1200px;
+            width: 94%;
+            margin: 30px auto 100px auto;
+        }
+
+        header {
+            margin-bottom: 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 20px;
+        }
+
+        h1 { font-weight: 300; font-size: 2.5rem; letter-spacing: -1px; }
+        h1 span { color: var(--accent); font-weight: 600; }
+
+        /* --- Master Volume Control --- */
+        .master-controls {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            background: rgba(255,255,255,0.05);
+            padding: 10px 20px;
+            border-radius: 30px;
+            border: 1px solid var(--border);
+        }
+        .master-label { font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; }
+        
+        #master-vol-slider { width: 140px; }
+
+        /* --- Visualizer --- */
+        #visualizer {
+            width: 100%;
+            height: 80px;
+            background: var(--card-bg);
+            border-radius: var(--radius);
+            margin-bottom: 30px;
+            border: 1px solid var(--border);
+        }
+
+        /* --- Grid --- */
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 20px;
+        }
+
+        /* --- Card Styling --- */
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 25px;
+            position: relative;
+            transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+            cursor: pointer;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .card:hover { border-color: rgba(255,255,255,0.3); transform: translateY(-2px); }
+
+        .card.active {
+            border-color: var(--accent);
+            box-shadow: 0 0 20px rgba(176, 251, 93, 0.15);
+            background: linear-gradient(145deg, #1a1a1a, #111111);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            pointer-events: none; 
+        }
+
+        .card-title { font-size: 1.1rem; font-weight: 600; }
+        .card-status { 
+            font-size: 0.7rem; 
+            color: var(--accent); 
+            opacity: 0; 
+            transition: opacity 0.3s; 
+            text-transform: uppercase; 
+            letter-spacing: 1px;
+        }
+        .card.active .card-status { opacity: 1; }
+
+        .icon-box {
+            width: 44px; height: 44px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            transition: 0.3s;
+            color: var(--text-muted);
+        }
+        
+        .icon-box svg {
+            width: 24px;
+            height: 24px;
+            stroke: currentColor;
+            stroke-width: 2;
+            fill: none;
+            transition: 0.3s;
+        }
+
+        .card.active .icon-box {
+            background: var(--accent);
+            color: #000; /* Makes SVG stroke black */
+            box-shadow: 0 0 15px var(--accent);
+        }
+
+        /* --- Full Width Cards --- */
+        .card.wide {
+            grid-column: 1 / -1;
+            flex-direction: row;
+            align-items: center;
+            gap: 30px;
+            padding: 30px 40px;
+        }
+
+        @media (max-width: 900px) {
+            .card.wide { flex-direction: column; align-items: stretch; text-align: center; }
+            .bw-controls { flex-direction: column; gap: 20px; }
+            .timer-controls { flex-direction: column; align-items: stretch !important; gap: 20px; }
+            .timer-inputs-group { align-items: center; }
+            .btn-start { width: 100%; }
+        }
+
+        /* --- SLIDERS --- */
+        .slider-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            width: 100%;
+            height: 30px;
+            z-index: 10;
+        }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: var(--track-height);
+            border-radius: 20px;
+            background: transparent;
+            cursor: pointer;
+            outline: none;
+            margin: 0;
+            position: relative;
+            z-index: 20;
+        }
+
+        /* WebKit Track */
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: var(--track-height);
+            border-radius: 20px;
+            border: none;
+        }
+
+        /* WebKit Thumb */
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: var(--thumb-size);
+            width: var(--thumb-size);
+            border-radius: 50%;
+            background: #ffffff;
+            margin-top: calc((var(--track-height) - var(--thumb-size)) / 2);
+            box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+            transition: transform 0.15s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.2s;
+            position: relative;
+            z-index: 30;
+        }
+        
+        input[type=range].disabled-state::-webkit-slider-thumb {
+            background: #444;
+            box-shadow: none;
+        }
+        input[type=range].disabled-state::-moz-range-thumb {
+            background: #444;
+            box-shadow: none;
+        }
+
+        /* Firefox Track */
+        input[type=range]::-moz-range-track {
+            width: 100%;
+            height: var(--track-height);
+            border-radius: 20px;
+            border: none;
+        }
+        
+        /* Firefox Thumb */
+        input[type=range]::-moz-range-thumb {
+            height: var(--thumb-size);
+            width: var(--thumb-size);
+            border: none;
+            border-radius: 50%;
+            background: #ffffff;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+            transition: transform 0.15s ease;
+        }
+
+        input[type=range]:not(.disabled-state):hover::-webkit-slider-thumb { transform: scale(1.1); }
+        input[type=range]:not(.disabled-state):hover::-moz-range-thumb { transform: scale(1.1); }
+
+        input[type=range]:not(.disabled-state):active { cursor: grabbing; }
+        input[type=range]:not(.disabled-state):active::-webkit-slider-thumb { 
+            transform: scale(1.3);
+            box-shadow: 0 0 0 4px rgba(255,255,255,0.2);
+        }
+        input[type=range]:not(.disabled-state):active::-moz-range-thumb { transform: scale(1.3); }
+
+        /* --- Brainwave Specifics --- */
+        .bw-info { 
+            flex: 1; display: flex; flex-direction: column; justify-content: center; 
+            pointer-events: none; 
+        }
+        
+        .btn-snap {
+            pointer-events: auto;
+            margin-top: 12px;
+            align-self: flex-start;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            font-size: 0.7rem;
+            padding: 5px 12px;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: 0.2s;
+            letter-spacing: 0.5px;
+            display: inline-block;
+        }
+        .btn-snap:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+            background: rgba(176, 251, 93, 0.1);
+        }
+
+        .bw-controls { flex: 2; display: flex; align-items: center; gap: 40px; pointer-events: auto; }
+        
+        /* --- Switch Toggle --- */
+        .switch-container {
+            display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; pointer-events: auto;
+        }
+        .switch-track {
+            width: 50px; height: 28px;
+            background: #222;
+            border-radius: 30px;
+            position: relative;
+            transition: 0.3s;
+            border: 1px solid #333;
+        }
+        .switch-thumb {
+            width: 20px; height: 20px;
+            background: #666;
+            border-radius: 50%;
+            position: absolute; top: 3px; left: 3px;
+            transition: 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        input[type="checkbox"] { display: none; }
+        
+        input:checked + .switch-track { background: rgba(176, 251, 93, 0.15); border-color: var(--accent); }
+        input:checked + .switch-track .switch-thumb { background: var(--accent); transform: translateX(22px); box-shadow: 0 0 10px var(--accent); }
+
+        /* Frequency Inputs */
+        .freq-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            width: 140px;
+        }
+        
+        .freq-input-wrapper {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(255,255,255,0.08);
+            padding: 5px 10px;
+            border-radius: 12px;
+            border: 1px solid transparent;
+            transition: 0.2s;
+        }
+        .freq-input-wrapper:focus-within { border-color: var(--accent); }
+
+        input[type=number] {
+            background: transparent;
+            border: none;
+            color: white;
+            font-family: inherit;
+            font-size: 1.1rem;
+            width: 100%;
+            text-align: right;
+            -moz-appearance: textfield;
+        }
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        input[type=number]:focus { outline: none; }
+
+        input.freq-slider { height: 6px; }
+        input.freq-slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; }
+        input.freq-slider::-webkit-slider-thumb { height: 14px; width: 14px; margin-top: -4px; box-shadow: none;}
+        input.freq-slider::-moz-range-track { height: 6px; }
+        input.freq-slider::-moz-range-thumb { height: 14px; width: 14px; }
+
+
+        /* --- Timer Specifics --- */
+        .timer-layout {
+            display: flex;
+            width: 100%;
+            align-items: center;
+            justify-content: space-between;
+        }
+        
+        .timer-display {
+            font-size: 4rem;
+            font-weight: 200;
+            font-variant-numeric: tabular-nums;
+            margin-right: 40px;
+            min-width: 220px;
+            text-align: center;
+        }
+
+        .timer-controls {
+            flex: 1;
+            display: flex;
+            align-items: center; 
+            justify-content: space-between; 
+            gap: 20px;
+            cursor: default;
+        }
+
+        .timer-inputs-group {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .control-row { display: flex; align-items: center; gap: 15px; }
+        .row-label { font-size: 0.75rem; color: var(--text-muted); width: 60px; text-transform: uppercase; }
+
+        .btn {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid var(--border);
+            color: #fff;
+            padding: 8px 16px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: 0.2s;
+            font-size: 0.9rem;
+        }
+        .btn:hover { border-color: var(--accent); color: var(--accent); }
+        
+        .btn.selected {
+            border-color: var(--accent);
+            box-shadow: 0 0 10px rgba(176, 251, 93, 0.2);
+            background: rgba(176, 251, 93, 0.05);
+            color: var(--accent);
+        }
+        
+        .btn-start {
+            background: var(--accent);
+            color: #000;
+            border: none;
+            font-weight: 600;
+            padding: 12px 30px;
+            font-size: 1rem;
+            border-radius: 30px;
+            white-space: nowrap;
+        }
+        .btn-start:hover { box-shadow: 0 0 15px var(--accent); transform: scale(1.05); }
+
+        #custom-min {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid var(--border);
+            color: white;
+            padding: 8px;
+            border-radius: 12px;
+            text-align: center;
+            width: 70px;
+            font-size: 0.9rem;
+            transition: 0.2s;
+        }
+        #custom-min:focus { border-color: var(--accent); }
+
+        /* --- Startup Overlay --- */
+        #overlay {
+            position: fixed;
+            inset: 0;
+            background: #000;
+            z-index: 999;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: opacity 0.5s;
+        }
+        .file-check { margin-top: 20px; text-align: left; color: #444; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+
+    <!-- Notification Toast -->
+    <div id="toast-msg"></div>
+
+    <div id="overlay">
+        <h1>ZenFlow</h1>
+        <p style="color: #888; margin-bottom: 30px;">Click to Initialize Studio</p>
+        <button class="btn-start" id="init-btn">Enter Studio</button>
+        <div class="file-check">
+            <p>Make sure these files are in the folder:</p>
+            <ul style="list-style: none; margin-top: 5px;">
+                <li>✓ rain.mp3</li>
+                <li>✓ fire.mp3</li>
+                <li>✓ stream.mp3</li>
+                <li>✓ thunder.mp3</li>
+                <li>✓ birds.mp3</li>
+                <li>✓ crickets.mp3</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="container">
+        <header>
+            <div>
+                <h1>ZenFlow <span>.Studio</span></h1>
+            </div>
+            <!-- Master Volume Control -->
+            <div class="master-controls">
+                <span class="master-label">Master Vol</span>
+                <div class="slider-wrapper" style="width: 140px;">
+                     <input type="range" id="master-vol-slider" min="0" max="1" step="0.01" value="1">
+                </div>
+            </div>
+        </header>
+
+        <canvas id="visualizer"></canvas>
+
+        <div class="grid">
+            <!-- Rain -->
+            <div class="card" onclick="toggleCard(this, 'rain')">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">Heavy Rain</div>
+                        <div class="card-status">Playing</div>
+                    </div>
+                    <div class="icon-box">
+                        <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16.2A4.5 4.5 0 0 0 21.4 8 5.4 5.4 0 0 0 17 3H7A5.4 5.4 0 0 0 2.6 8 4.5 4.5 0 0 0 4 16.2"/><path d="M8 19v2"/><path d="M12 21v2"/><path d="M16 19v2"/></svg>
+                    </div>
+                </div>
+                <div class="slider-wrapper" onclick="event.stopPropagation()">
+                    <input type="range" id="vol-rain" min="0" max="1" step="0.01" value="0" oninput="updateVolume('rain', this.value)">
+                </div>
+            </div>
+
+            <!-- Fire -->
+            <div class="card" onclick="toggleCard(this, 'fire')">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">Cozy Fireplace</div>
+                        <div class="card-status">Playing</div>
+                    </div>
+                    <div class="icon-box">
+                        <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.1.2-2.2.5-3.3.3-1.2 1-2 1.5-2.7z"/></svg>
+                    </div>
+                </div>
+                <div class="slider-wrapper" onclick="event.stopPropagation()">
+                    <input type="range" id="vol-fire" min="0" max="1" step="0.01" value="0" oninput="updateVolume('fire', this.value)">
+                </div>
+            </div>
+
+            <!-- Stream -->
+            <div class="card" onclick="toggleCard(this, 'stream')">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">Water Stream</div>
+                        <div class="card-status">Playing</div>
+                    </div>
+                    <div class="icon-box">
+                        <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c.6 0 1.3.2 2 1 .7.8 1.4 1 2 1 .6 0 1.3-.2 2-1 .7-.8 1.4-1 2-1 .6 0 1.3.2 2 1 .7.8 1.4 1 2 1 .6 0 1.3-.2 2-1 .7-.8 1.4-1 2-1 .6 0 1.3.2 2 1 .7.8 1.4 1 2 1 .6 0 1.3-.2 2-1"/></svg>
+                    </div>
+                </div>
+                <div class="slider-wrapper" onclick="event.stopPropagation()">
+                    <input type="range" id="vol-stream" min="0" max="1" step="0.01" value="0" oninput="updateVolume('stream', this.value)">
+                </div>
+            </div>
+
+            <!-- Thunder -->
+            <div class="card" onclick="toggleCard(this, 'thunder')">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">Thunderstorm</div>
+                        <div class="card-status">Playing</div>
+                    </div>
+                    <div class="icon-box">
+                        <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M19 16.9A5 5 0 0 0 18 7h-1.26a8 8 0 1 0-11.62 9"/><polyline points="13 11 9 17 15 17 11 23"/></svg>
+                    </div>
+                </div>
+                <div class="slider-wrapper" onclick="event.stopPropagation()">
+                    <input type="range" id="vol-thunder" min="0" max="1" step="0.01" value="0" oninput="updateVolume('thunder', this.value)">
+                </div>
+            </div>
+
+            <!-- Birds -->
+            <div class="card" onclick="toggleCard(this, 'birds')">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">Birds Chirping</div>
+                        <div class="card-status">Playing</div>
+                    </div>
+                    <div class="icon-box">
+                        <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M16 7h.01"/><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"/><path d="m20 7 2 .5-2 .5"/><path d="M10 18v3"/><path d="M14 17.75V21"/><path d="M7 18a6 6 0 0 0 3.84-10.61"/></svg>
+                    </div>
+                </div>
+                <div class="slider-wrapper" onclick="event.stopPropagation()">
+                    <input type="range" id="vol-birds" min="0" max="1" step="0.01" value="0" oninput="updateVolume('birds', this.value)">
+                </div>
+            </div>
+
+            <!-- Crickets (NEW) -->
+            <div class="card" onclick="toggleCard(this, 'crickets')">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">Night Crickets</div>
+                        <div class="card-status">Playing</div>
+                    </div>
+                    <div class="icon-box">
+                        <!-- Moon and Stars icon for night vibe -->
+                        <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                    </div>
+                </div>
+                <div class="slider-wrapper" onclick="event.stopPropagation()">
+                    <input type="range" id="vol-crickets" min="0" max="1" step="0.01" value="0" oninput="updateVolume('crickets', this.value)">
+                </div>
+            </div>
+
+            <!-- Brainwaves -->
+            <div class="card wide" style="cursor: default;">
+                <div class="bw-info">
+                    <div class="card-title">Binaural Brainwaves</div>
+                    <div class="card-status" id="bw-status-text" style="color: var(--accent); margin-top:5px; font-size: 0.9rem;">GAMMA 40Hz</div>
+                    <p style="font-size:0.8rem; color: #666; margin-top:5px;">Pure sine waves for deep focus entrainment.</p>
+                    <button class="btn-snap" id="snap-btn" onclick="resetFreqTo40(); event.stopPropagation();" style="display:none;">SNAP TO 40HZ</button>
+                </div>
+                
+                <div class="bw-controls">
+                    <!-- Toggle Switch -->
+                    <label class="switch-container">
+                        <input type="checkbox" id="brainwave-toggle" onchange="toggleBrainwaves(this)">
+                        <div class="switch-track">
+                            <div class="switch-thumb"></div>
+                        </div>
+                        <span style="font-size: 0.65rem; color: #666; margin-top: 2px;">ENABLE</span>
+                    </label>
+
+                    <!-- Freq Controls -->
+                    <div class="freq-group">
+                        <span style="font-size:0.7rem; color:#666;">FREQUENCY</span>
+                        <div class="freq-input-wrapper">
+                            <input type="number" id="hz-input" value="40" min="1" max="120" onchange="manualFreqUpdate(this.value)">
+                            <span style="font-size:0.9rem; color:#888;">Hz</span>
+                        </div>
+                        <input type="range" class="freq-slider" id="hz-slider" min="1" max="120" value="40" oninput="sliderFreqUpdate(this.value)">
+                    </div>
+
+                    <!-- Volume -->
+                    <div style="flex:1; min-width: 150px;">
+                         <span style="font-size:0.7rem; color:#666; display:block; margin-bottom:5px;">INTENSITY</span>
+                        <div class="slider-wrapper">
+                            <input type="range" id="vol-brain" class="disabled-state" min="0" max="0.5" step="0.01" value="0" oninput="updateBWVol(this)">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Timer -->
+            <div class="card wide timer-card">
+                <div class="timer-layout">
+                    <div class="timer-display" id="timer">00:00</div>
+                    
+                    <div class="timer-controls" onclick="event.stopPropagation()">
+                        <div class="timer-inputs-group">
+                            <div class="control-row">
+                                <span class="row-label">Presets</span>
+                                <button class="btn timer-preset" onclick="setTimerPreset(this, 25)">25m</button>
+                                <button class="btn timer-preset" onclick="setTimerPreset(this, 45)">45m</button>
+                                <button class="btn timer-preset" onclick="setTimerPreset(this, 60)">60m</button>
+                            </div>
+                            
+                            <div class="control-row">
+                                <span class="row-label">Custom</span>
+                                <input type="number" id="custom-min" placeholder="Min">
+                                <button class="btn" onclick="timerApp.setCustom()">Set</button>
+                            </div>
+                        </div>
+
+                        <button class="btn-start" id="timer-btn" onclick="timerApp.toggle()">Start Timer</button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+<script>
+    window.onload = function() {
+        // Init Sliders
+        document.querySelectorAll('input[type=range]').forEach(input => {
+            if(input.id === 'master-vol-slider') input.value = 1;
+            else if (input.id === 'hz-slider') input.value = 40;
+            else input.value = 0;
+            updateSliderVisuals(input);
+            window.addEventListener('resize', () => updateSliderVisuals(input));
+        });
+        
+        document.querySelectorAll('input[type=checkbox]').forEach(box => box.checked = false);
+        document.getElementById('hz-input').value = 40;
+        document.getElementById('custom-min').value = '';
+        updateFreqLabel(40);
+        updateSliderVisuals(document.getElementById('vol-brain'));
+
+        // --- NEW: Custom Timer Enter Key Support ---
+        document.getElementById('custom-min').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') {
+                timerApp.setCustom();
+            }
+        });
+    };
+
+    // --- Toast Logic ---
+    function showToast(msg) {
+        const t = document.getElementById('toast-msg');
+        t.textContent = msg;
+        t.classList.add('show');
+        if (t.hideTimeout) clearTimeout(t.hideTimeout);
+        t.hideTimeout = setTimeout(() => {
+            t.classList.remove('show');
+        }, 3000);
+    }
+
+    let audioCtx;
+    let masterGain;
+    let analyser;
+    
+    // Updated files list including crickets
+    const files = {
+        rain: 'rain.mp3', fire: 'fire.mp3', stream: 'stream.mp3',
+        thunder: 'thunder.mp3', birds: 'birds.mp3', crickets: 'crickets.mp3'
+    };
+
+    const sounds = {
+        rain: { node: null, gain: null, element: null },
+        fire: { node: null, gain: null, element: null },
+        stream: { node: null, gain: null, element: null },
+        thunder: { node: null, gain: null, element: null },
+        birds: { node: null, gain: null, element: null },
+        crickets: { node: null, gain: null, element: null },
+    };
+
+    const brain = { oscL: null, oscR: null, gain: null, on: false };
+
+    // --- Initialization ---
+    document.getElementById('init-btn').addEventListener('click', async () => {
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AC();
+            
+            if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+            masterGain = audioCtx.createGain();
+            analyser = audioCtx.createAnalyser();
+            analyser.smoothingTimeConstant = 0.7;
+            masterGain.connect(analyser);
+            analyser.connect(audioCtx.destination);
+            masterGain.gain.value = 1;
+
+            document.getElementById('master-vol-slider').addEventListener('input', (e) => {
+                const val = parseFloat(e.target.value);
+                masterGain.gain.setTargetAtTime(val, audioCtx.currentTime, 0.1);
+                updateSliderVisuals(e.target);
+            });
+
+            for (const key in files) {
+                const audioObj = new Audio(files[key]);
+                audioObj.crossOrigin = "anonymous";
+                audioObj.loop = true;
+                const source = audioCtx.createMediaElementSource(audioObj);
+                const gainNode = audioCtx.createGain();
+                gainNode.gain.value = 0; 
+                source.connect(gainNode).connect(masterGain);
+                sounds[key].element = audioObj;
+                sounds[key].node = source;
+                sounds[key].gain = gainNode;
+                audioObj.play().catch(e => console.log("Waiting for interaction:", e));
+            }
+
+            setupBrainwaves();
+            visualize();
+
+            const overlay = document.getElementById('overlay');
+            overlay.style.opacity = 0;
+            setTimeout(() => overlay.remove(), 500);
+
+        } catch (e) {
+            console.error(e);
+            alert("Error: " + e.message);
+        }
+    });
+
+    // --- Interactions ---
+    function toggleCard(card, type) {
+        const slider = document.getElementById(`vol-${type}`);
+        const currentVal = parseFloat(slider.value);
+        if (currentVal === 0) {
+            updateVolume(type, 0.5);
+            slider.value = 0.5;
+        } else {
+            updateVolume(type, 0);
+            slider.value = 0;
+        }
+        updateSliderVisuals(slider);
+    }
+
+    function updateVolume(type, val) {
+        val = parseFloat(val);
+        const s = sounds[type];
+        if (s.gain && audioCtx) s.gain.gain.setTargetAtTime(val, audioCtx.currentTime, 0.1);
+
+        const card = document.getElementById(`vol-${type}`).closest('.card');
+        const slider = document.getElementById(`vol-${type}`);
+        updateSliderVisuals(slider);
+
+        if (val > 0) {
+            card.classList.add('active');
+            if(s.element.paused) s.element.play();
+        } else {
+            card.classList.remove('active');
+        }
+    }
+
+    // --- PIXEL PERFECT SLIDER VISUALS ---
+    function updateSliderVisuals(input) {
+        const min = parseFloat(input.min) || 0;
+        const max = parseFloat(input.max) || 1;
+        const val = parseFloat(input.value) || 0;
+        
+        let fillColor = 'var(--accent)';
+        let trackColor = 'var(--track-bg)';
+
+        if (input.classList.contains('disabled-state')) {
+            fillColor = '#333';
+        }
+
+        if (input.classList.contains('freq-slider')) {
+            fillColor = 'rgba(255,255,255,0.6)';
+            trackColor = 'rgba(255,255,255,0.1)';
+        }
+        
+        const percent = (val - min) / (max - min);
+        const thumbWidth = 20; 
+        const rangeWidth = input.offsetWidth;
+        const availableWidth = rangeWidth - thumbWidth;
+        const offset = thumbWidth / 2;
+        
+        const fillPosPx = (percent * availableWidth) + offset;
+        
+        input.style.background = `linear-gradient(to right, ${fillColor} ${fillPosPx}px, ${trackColor} ${fillPosPx}px)`;
+    }
+
+    // --- Brainwaves ---
+    function setupBrainwaves() {
+        brain.gain = audioCtx.createGain();
+        brain.gain.gain.value = 0;
+        const merger = audioCtx.createChannelMerger(2);
+        brain.oscL = audioCtx.createOscillator();
+        brain.oscR = audioCtx.createOscillator();
+        brain.oscL.connect(merger, 0, 0);
+        brain.oscR.connect(merger, 0, 1);
+        merger.connect(brain.gain).connect(masterGain);
+        brain.oscL.start();
+        brain.oscR.start();
+        updateBrainwaveFreq(40);
+    }
+
+    function toggleBrainwaves(el) {
+        brain.on = el.checked;
+        const slider = document.getElementById('vol-brain');
+        
+        if (brain.on) {
+            slider.classList.remove('disabled-state');
+            if (parseFloat(slider.value) === 0) {
+                slider.value = 0.25; 
+            }
+        } else {
+            slider.classList.add('disabled-state');
+            slider.value = 0; 
+        }
+        
+        updateSliderVisuals(slider);
+        
+        const vol = brain.on ? parseFloat(slider.value) : 0;
+        if (brain.gain) brain.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.1);
+        
+        document.getElementById('bw-status-text').style.opacity = brain.on ? 1 : 0.3;
+    }
+
+    function manualFreqUpdate(val) {
+        document.getElementById('hz-slider').value = val;
+        updateSliderVisuals(document.getElementById('hz-slider'));
+        updateBrainwaveFreq(val);
+    }
+
+    function sliderFreqUpdate(val) {
+        document.getElementById('hz-input').value = val;
+        updateSliderVisuals(document.getElementById('hz-slider'));
+        updateBrainwaveFreq(val);
+    }
+    
+    function resetFreqTo40() {
+        document.getElementById('hz-input').value = 40;
+        manualFreqUpdate(40);
+    }
+
+    function updateBrainwaveFreq(hz) {
+        hz = parseFloat(hz);
+        if(audioCtx) {
+            const base = 200;
+            brain.oscL.frequency.setTargetAtTime(base, audioCtx.currentTime, 0.1);
+            brain.oscR.frequency.setTargetAtTime(base + hz, audioCtx.currentTime, 0.1);
+        }
+        updateFreqLabel(hz);
+    }
+
+    function updateFreqLabel(hz) {
+        const label = document.getElementById('bw-status-text');
+        const snapBtn = document.getElementById('snap-btn');
+        let type = "", color = "var(--accent)";
+
+        if (hz < 4) type = "DELTA";
+        else if (hz < 8) type = "THETA";
+        else if (hz < 14) type = "ALPHA";
+        else if (hz < 30) type = "BETA";
+        else if (hz <= 50) type = "GAMMA";
+        else { type = "HIGH GAMMA"; color = (hz > 100) ? "var(--danger)" : "var(--warning)"; }
+        
+        if (hz > 25 && hz < 30) color = "var(--warning)";
+
+        label.style.color = color;
+        label.textContent = `${type} ${hz}Hz`;
+        
+        if(!document.getElementById('brainwave-toggle').checked) label.style.color = "var(--text-muted)";
+        snapBtn.style.display = (hz == 40) ? 'none' : 'inline-block';
+    }
+
+    function updateBWVol(input) {
+        if (!brain.on) {
+            input.value = 0;
+            updateSliderVisuals(input);
+            showToast("Enable Brainwaves generator first.");
+            return;
+        }
+        const val = parseFloat(input.value);
+        if(brain.gain) brain.gain.gain.setTargetAtTime(val, audioCtx.currentTime, 0.1);
+        updateSliderVisuals(input);
+    }
+
+    // --- Timer ---
+    function setTimerPreset(btn, mins) {
+        document.querySelectorAll('.timer-preset').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        timerApp.set(mins);
+    }
+
+    const timerApp = {
+        endTime: 0, interval: null, isRunning: false, remainingSeconds: 0,
+        set: function(mins) {
+            this.pause();
+            this.remainingSeconds = mins * 60;
+            this.updateDisplay();
+        },
+        setCustom: function() {
+            document.querySelectorAll('.timer-preset').forEach(b => b.classList.remove('selected'));
+            const val = parseInt(document.getElementById('custom-min').value);
+            if(val) this.set(val);
+        },
+        toggle: function() {
+            if(this.isRunning) this.pause();
+            else this.start();
+        },
+        start: function() {
+            if(this.remainingSeconds <= 0) {
+                showToast("Please select a preset or set custom time.");
+                return;
+            }
+
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+            this.isRunning = true;
+            this.endTime = Date.now() + (this.remainingSeconds * 1000);
+            
+            const btn = document.getElementById('timer-btn');
+            btn.textContent = "Pause";
+            btn.style.background = "var(--text-main)";
+            btn.style.color = "var(--bg-dark)";
+            
+            masterGain.gain.setTargetAtTime(parseFloat(document.getElementById('master-vol-slider').value), audioCtx.currentTime, 1);
+            this.interval = setInterval(() => {
+                const diff = Math.ceil((this.endTime - Date.now()) / 1000);
+                if (diff <= 0) { this.remainingSeconds = 0; this.updateDisplay(); this.finish(); } 
+                else { this.remainingSeconds = diff; this.updateDisplay(); }
+            }, 1000);
+        },
+        pause: function() {
+            this.isRunning = false; clearInterval(this.interval);
+            const btn = document.getElementById('timer-btn');
+            btn.textContent = "Start Timer";
+            btn.style.background = "var(--accent)";
+            btn.style.color = "black";
+        },
+        finish: function() {
+            this.pause();
+            masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 3);
+            setTimeout(() => {
+                document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
+                document.querySelectorAll('input[type=range]').forEach(r => {
+                    if(r.id !== 'master-vol-slider' && r.id !== 'hz-slider') {
+                        r.value = 0;
+                        r.classList.remove('disabled-state');
+                        if(r.id === 'vol-brain') r.classList.add('disabled-state');
+                        updateSliderVisuals(r);
+                    }
+                });
+                document.getElementById('brainwave-toggle').checked = false;
+                toggleBrainwaves({checked: false});
+                Object.values(sounds).forEach(s => s.gain.gain.value = 0);
+                masterGain.gain.setValueAtTime(parseFloat(document.getElementById('master-vol-slider').value), audioCtx.currentTime);
+            }, 3500);
+        },
+        updateDisplay: function() {
+            const m = Math.floor(this.remainingSeconds / 60);
+            const s = this.remainingSeconds % 60;
+            document.getElementById('timer').textContent = `${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+        }
+    };
+
+    // --- Visualizer ---
+    function visualize() {
+        const cvs = document.getElementById('visualizer');
+        const ctx = cvs.getContext('2d');
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        function loop() {
+            requestAnimationFrame(loop);
+            const dpr = window.devicePixelRatio || 1;
+            const rect = cvs.getBoundingClientRect();
+            if(cvs.width !== rect.width * dpr) {
+                cvs.width = rect.width * dpr;
+                cvs.height = rect.height * dpr;
+                ctx.scale(dpr, dpr);
+            }
+            analyser.getByteFrequencyData(data);
+            ctx.clearRect(0,0,rect.width,rect.height);
+            const barWidth = (rect.width / data.length) * 2.5;
+            let x = 0;
+            for(let i=0; i<data.length; i++) {
+                const h = (data[i] / 255) * rect.height;
+                ctx.fillStyle = `rgba(176, 251, 93, ${data[i]/300})`;
+                ctx.fillRect(x, rect.height - h, barWidth, h);
+                x += barWidth + 1;
+            }
+        }
+        loop();
+    }
+</script>
+</body>
+</html>
